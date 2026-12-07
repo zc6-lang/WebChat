@@ -1,0 +1,38 @@
+# CMake
+build/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+CMakeLists.txt.user
+*.o
+*.a
+*.so
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.directory
+
+# Log
+*.log
+logs/
+
+# Uploads
+uploads/*
+!uploads/.gitkeep
+
+# Runtime
+*.pid
+*.token
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Dependencies (本地解压的 deps 可忽略)
+deps/usr/
+deps/jwt-cpp/
+deps/bcrypt-cpp/
