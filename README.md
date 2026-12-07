@@ -28,7 +28,8 @@ WebChat/
 │   └── schema.sql          # MySQL 初始化脚本
 ├── scripts/
 │   ├── build.sh            # 一键构建
-│   └── start.sh            # 一键启动
+│   ├── start.sh            # 一键启动（需手动准备 MySQL/Redis）
+│   └── run.sh              # ⭐ 推荐：一键装依赖 + 重置 root + 起服务
 ├── uploads/                # 文件上传目录（git 忽略内容）
 ├── docs/                   # 文档
 ├── deps/                   # 本地依赖库（.deb 解压 + 符号链接）
@@ -204,6 +205,15 @@ cd WebChat
 二进制输出：`build/webchat_server`
 
 ## 运行
+
+### ⭐ 推荐：一键启动脚本
+
+```bash
+bash scripts/run.sh
+```
+自动做 5 件事：检查并拉起 MySQL/Redis → 跳过 root 密码 → 导入 schema.sql → 清空配置里的 MySQL password → 起服务。只需一次 sudo 密码。
+
+### 手动步骤
 
 1. 修改 `config/webchat.conf` 中的 MySQL / Redis / JWT 密钥
 2. 确保 MySQL 和 Redis 已启动
