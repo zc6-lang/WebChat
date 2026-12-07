@@ -157,7 +157,13 @@ void registerFriendRoutes(HttpServer& http) {
         }
         auto qs = parseQuery(readBody(req));
         int reqId = std::stoi(qs["request_id"]);
-        bool approve = qs["approve"] != "0";
+        // 支持 action=1 同意 / action=2 拒绝，也兼容 approve=1/0
+        bool approve = true;
+        if (qs.count("action")) {
+            approve = std::stoi(qs["action"]) == 1;
+        } else {
+            approve = qs["approve"] != "0";
+        }
         std::string err;
         if (!FriendService::instance().handleRequest(claim.userId, reqId, approve, &err)) {
             HttpResponseHelper::json(resp, 200, 400, err);
