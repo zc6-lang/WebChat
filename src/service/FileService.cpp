@@ -76,17 +76,16 @@ FileInfo FileService::upload(int uploaderId, int receiverId,
         + contentType + "','" + md5 + "','" + storedPath + "',"
         + std::to_string(now) + ")";
     std::string e;
-    if (MySQLPool::instance().exec(sql, &e) < 0) {
+    unsigned long long fileNewId = 0;
+    if (MySQLPool::instance().exec(sql, &e, &fileNewId) < 0) {
         WC_ERROR << "FileService::upload db fail: " << e;
         remove(storedPath.c_str());
         if (err) *err = "上传失败";
         return empty;
     }
-    std::vector<MySQLPool::Row> rows;
-    MySQLPool::instance().query("SELECT LAST_INSERT_ID()", &rows, &e);
 
     FileInfo fi;
-    fi.id = rows.empty() ? 0 : std::stoi(rows[0].fields[0]);
+    fi.id = static_cast<int>(fileNewId);
     fi.fileId = fileId;
     fi.uploaderId = uploaderId;
     fi.receiverId = receiverId;

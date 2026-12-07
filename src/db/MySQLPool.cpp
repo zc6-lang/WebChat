@@ -121,12 +121,16 @@ void MySQLPool::recycle(MYSQL* mysql) {
     cv_.notify_one();
 }
 
-int MySQLPool::exec(const std::string& sql, std::string* lastError) {
+int MySQLPool::exec(const std::string& sql, std::string* lastError,
+                    unsigned long long* lastInsertId) {
     auto conn = acquire();
     if (!conn) { if (lastError) *lastError = "no connection"; return -1; }
     if (mysql_real_query(conn.get(), sql.c_str(), static_cast<unsigned long>(sql.size())) != 0) {
         if (lastError) *lastError = mysql_error(conn.get());
         return -1;
+    }
+    if (lastInsertId) {
+        *lastInsertId = mysql_insert_id(conn.get());
     }
     return static_cast<int>(mysql_affected_rows(conn.get()));
 }

@@ -96,9 +96,11 @@ std::string extractJwt(const muduo::net::HttpRequest& req) {
     return "";
 }
 
-std::string readBody(const muduo::net::HttpRequest& /*req*/) {
+std::string readBody(const muduo::net::HttpRequest& req) {
     // muduo HttpRequest 不包含 body，V1 约定 POST 数据通过 query string 传递
-    return "";
+    // 优先从 query string 取（GET/POST 都可以用这种方式）
+    const auto& q = req.query();
+    return q;
 }
 
 std::map<std::string, std::string> parseQuery(const std::string& qs) {

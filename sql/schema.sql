@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS messages (
   INDEX idx_session_time (session_id, created_at),
   INDEX idx_from_user (from_user_id),
   INDEX idx_to_user (to_user_id)
-) ENGINE=InnoDB PARTITION BY RANGE (session_id) PARTITIONS 8;
+) ENGINE=InnoDB;
 
 -- ---------- 文件 ----------
 CREATE TABLE IF NOT EXISTS files (

@@ -40,14 +40,11 @@ int MessageService::sendTextMessage(int from, int to, const std::string& content
         + std::to_string(sid) + ",'" + content + "','text',0,"
         + std::to_string(now) + ")";
     std::string e;
-    if (MySQLPool::instance().exec(sql, &e) < 0) {
+    unsigned long long newMsgId = 0;
+    if (MySQLPool::instance().exec(sql, &e, &newMsgId) < 0) {
         if (err) *err = "发送失败"; return 0;
     }
-    std::vector<MySQLPool::Row> rows;
-    MySQLPool::instance().query("SELECT LAST_INSERT_ID()", &rows, &e);
-    int msgId = rows.empty() ? 0 : std::stoi(rows[0].fields[0]);
-
-    // Redis 记录最后一条消息（会话列表用）
+    int msgId = static_cast<int>(newMsgId);
     RedisClient::instance().hset("session:last_msg",
         std::to_string(sid), std::to_string(msgId));
 
@@ -81,12 +78,11 @@ int MessageService::sendFileNotification(int from, int to,
         + std::to_string(sid) + ",'','file','" + extra.str() + "',0,"
         + std::to_string(now) + ")";
     std::string e;
-    if (MySQLPool::instance().exec(sql, &e) < 0) {
+    unsigned long long newMsgId = 0;
+    if (MySQLPool::instance().exec(sql, &e, &newMsgId) < 0) {
         if (err) *err = "发送失败"; return 0;
     }
-    std::vector<MySQLPool::Row> rows;
-    MySQLPool::instance().query("SELECT LAST_INSERT_ID()", &rows, &e);
-    int msgId = rows.empty() ? 0 : std::stoi(rows[0].fields[0]);
+    int msgId = static_cast<int>(newMsgId);
     RedisClient::instance().hset("session:last_msg",
         std::to_string(sid), std::to_string(msgId));
     RedisClient::instance().incr(

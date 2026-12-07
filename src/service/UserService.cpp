@@ -38,27 +38,14 @@ bool UserService::registerUser(const std::string& username, const std::string& p
     sql = "INSERT INTO users(username,password_hash,nickname,created_at,updated_at)"
           " VALUES('" + username + "','" + pwHash + "','" + username + "',"
           + std::to_string(now) + "," + std::to_string(now) + ")";
-    int r = MySQLPool::instance().exec(sql, &e);
+    int r = MySQLPool::instance().exec(sql, &e, nullptr);
     if (r < 0) {
         WC_ERROR << "registerUser insert fail: " << e;
         if (err) *err = "注册失败，请稍后再试";
         return false;
     }
-    // 取 last_insert_id
-    auto conn = MySQLPool::instance().acquire();
-    if (conn) {
-        MYSQL* m = conn.get();
-        // 注意：这里 exec 已归还连接，需要重新 insert 才能 last_insert_id
-        // 简化处理：单独查询
-        std::vector<MySQLPool::Row> lastRows;
-        MySQLPool::instance().query(
-            "SELECT LAST_INSERT_ID()", &lastRows, &e);
-        if (!lastRows.empty()) {
-            *userId = std::stoi(lastRows[0].fields[0]);
-            return true;
-        }
-    }
-    // 退化：查 id
+    // 退化：查 id（exec 归还连接后 LAST_INSERT_ID() 为 0）
+    rows.clear();
     MySQLPool::instance().query(
         "SELECT id FROM users WHERE username='" + username + "'", &rows, &e);
     if (!rows.empty()) {

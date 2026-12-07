@@ -37,11 +37,11 @@ bool FriendService::sendRequest(int fromUserId, int toUserId,
           " VALUES(" + std::to_string(fromUserId) + ","
           + std::to_string(toUserId) + ",'" + msg + "',0,"
           + std::to_string(now) + ")";
-    if (MySQLPool::instance().exec(sql, &e) < 0) {
+    unsigned long long newId = 0;
+    if (MySQLPool::instance().exec(sql, &e, &newId) < 0) {
         if (err) *err = "发送失败"; return false;
     }
-    MySQLPool::instance().query("SELECT LAST_INSERT_ID()", &rows, &e);
-    if (!rows.empty()) *requestId = std::stoi(rows[0].fields[0]);
+    *requestId = static_cast<int>(newId);
     return true;
 }
 

@@ -48,7 +48,9 @@ public:
     Conn acquire();
 
     // 简易执行：返回 affected rows，错误写 lastError
-    int exec(const std::string& sql, std::string* lastError = nullptr);
+    // 同时可通过 lastInsertId 获取 INSERT 的自增 ID（同一连接）
+    int exec(const std::string& sql, std::string* lastError = nullptr,
+             unsigned long long* lastInsertId = nullptr);
 
     // 简易查询：每行是 vector<string>
     struct Row {
