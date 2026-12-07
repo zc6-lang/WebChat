@@ -242,4 +242,5 @@ bash scripts/run.sh
 
 | 日期 | 版本 | 变更 |
 |------|------|------|
-| 2026-12-07 | v1.0 | 第一版完整实现 |
+| 2026-12-07 | v1.0 | 第一版完整实现（42 源文件，~3840 行） |
+| 2026-12-08 | v1.0 | 启动联调修复：schema 分区语法、HTTP query 参数传递、LAST_INSERT_ID 跨连接失效、MySQLPool::exec 新增 lastInsertId out 参数 |
