@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>WebChat 项目目录结构</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #4c1d95 100%);
+    font-family: 'Consolas', 'Cascadia Code', 'Microsoft YaHei', monospace;
+    min-height: 100vh;
+    padding: 60px 40px;
+    color: #e0e7ff;
+  }
+  .container { max-width: 1200px; margin: 0 auto; }
+  .title {
+    font-size: 48px;
+    font-weight: bold;
+    text-align: center;
+    margin-bottom: 12px;
+    background: linear-gradient(90deg, #a5b4fc, #f0abfc);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    letter-spacing: 2px;
+  }
+  .subtitle {
+    text-align: center;
+    color: #94a3b8;
+    font-size: 18px;
+    margin-bottom: 50px;
+  }
+  .stats {
+    display: flex;
+    justify-content: center;
+    gap: 40px;
+    margin-bottom: 50px;
+  }
+  .stat {
+    background: rgba(255,255,255,0.08);
+    backdrop-filter: blur(10px);
+    padding: 20px 36px;
+    border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.1);
+    text-align: center;
+  }
+  .stat-num { font-size: 36px; font-weight: bold; color: #f0abfc; }
+  .stat-label { font-size: 13px; color: #94a3b8; margin-top: 4px; }
+
+  .tree {
+    background: rgba(15, 23, 42, 0.85);
+    border-radius: 20px;
+    padding: 50px;
+    border: 1px solid rgba(255,255,255,0.08);
+    box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5);
+  }
+  .line { white-space: pre; line-height: 1.9; font-size: 15px; }
+  .root { color: #a5b4fc; font-weight: bold; font-size: 17px; }
+  .dir  { color: #60a5fa; font-weight: bold; }
+  .file { color: #cbd5e1; }
+  .file-cpp { color: #fb7185; }
+  .file-h   { color: #fb7185; }
+  .file-html{ color: #fbbf24; font-weight: bold; }
+  .file-docx{ color: #34d399; font-weight: bold; }
+  .file-conf{ color: #94a3b8; }
+  .file-md  { color: #34d399; }
+  .file-sh  { color: #fbbf24; }
+  .file-sql { color: #a78bfa; }
+  .file-json{ color: #60a5fa; }
+  .file-js  { color: #fbbf24; }
+  .slash { color: #64748b; }
+  .star { color: #f472b6; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="title">WebChat 项目目录结构</div>
+  <div class="subtitle">基于 Muduo 的一对一网页私聊系统 · 后端 C++ / 前端 HTML+Tailwind</div>
+
+  <div class="stats">
+    <div class="stat"><div class="stat-num">43</div><div class="stat-label">源文件总数</div></div>
+    <div class="stat"><div class="stat-num">16</div><div class="stat-label">.cpp 文件</div></div>
+    <div class="stat"><div class="stat-num">18</div><div class="stat-label">.h 文件</div></div>
+    <div class="stat"><div class="stat-num">6层</div><div class="stat-label">目录深度</div></div>
+  </div>
+
+  <div class="tree">
+<pre class="line"><span class="root">WebChat/</span>
+├── <span class="file">.gitignore</span>
+├── <span class="file">CMakeLists.txt</span>
+├── <span class="file">README.md</span>
+├── <span class="file-docx">WebChat-项目交付文档.docx</span>
+├── <span class="file-html"><span class="star">★</span> webchat.html</span>
+├── <span class="file-json">package.json</span>
+├── <span class="file-json">package-lock.json</span>
+│
+├── <span class="dir">config/</span>
+│   └── <span class="file-conf">webchat.conf</span>
+│
+├── <span class="dir">docs/</span>
+│   └── <span class="file-md">api.md</span>
+│
+├── <span class="dir">scripts/</span>
+│   ├── <span class="file-sh">build.sh</span>
+│   ├── <span class="file-js">gen_doc.js</span>
+│   ├── <span class="file-sh">run.sh</span>
+│   ├── <span class="file-sh">start.sh</span>
+│   └── <span class="file-sh">test_api.sh</span>
+│
+├── <span class="dir">sql/</span>
+│   └── <span class="file-sql">schema.sql</span>
+│
+├── <span class="dir">src/</span>
+│   ├── <span class="file-cpp">main.cpp</span>
+│   ├── <span class="file-cpp">App.cpp</span>
+│   ├── <span class="file-h">App.h</span>
+│   │
+│   ├── <span class="dir">cache/</span>
+│   │   ├── <span class="file-cpp">RedisClient.cpp</span>
+│   │   └── <span class="file-h">RedisClient.h</span>
+│   │
+│   ├── <span class="dir">common/</span>
+│   │   ├── <span class="file-cpp">Config.cpp</span>
+│   │   ├── <span class="file-h">Config.h</span>
+│   │   └── <span class="file-h">Logger.h</span>
+│   │
+│   ├── <span class="dir">db/</span>
+│   │   ├── <span class="file-cpp">MySQLPool.cpp</span>
+│   │   └── <span class="file-h">MySQLPool.h</span>
+│   │
+│   ├── <span class="dir">http/</span>
+│   │   ├── <span class="file-cpp">HttpServer.cpp</span>
+│   │   ├── <span class="file-h">HttpServer.h</span>
+│   │   ├── <span class="file-cpp">ResponseHelper.cpp</span>
+│   │   ├── <span class="file-h">ResponseHelper.h</span>
+│   │   └── <span class="dir">handlers/</span>
+│   │       ├── <span class="file-cpp">Handlers.cpp</span>
+│   │       └── <span class="file-h">Handlers.h</span>
+│   │
+│   ├── <span class="dir">service/</span>
+│   │   ├── <span class="file-cpp">UserService.cpp</span>
+│   │   ├── <span class="file-h">UserService.h</span>
+│   │   ├── <span class="file-cpp">FriendService.cpp</span>
+│   │   ├── <span class="file-h">FriendService.h</span>
+│   │   ├── <span class="file-cpp">MessageService.cpp</span>
+│   │   ├── <span class="file-h">MessageService.h</span>
+│   │   ├── <span class="file-cpp">SessionService.cpp</span>
+│   │   ├── <span class="file-h">SessionService.h</span>
+│   │   ├── <span class="file-cpp">FileService.cpp</span>
+│   │   └── <span class="file-h">FileService.h</span>
+│   │
+│   ├── <span class="dir">util/</span>
+│   │   ├── <span class="file-cpp">Crypto.cpp</span>
+│   │   ├── <span class="file-h">Crypto.h</span>
+│   │   ├── <span class="file-cpp">JwtAuth.cpp</span>
+│   │   ├── <span class="file-h">JwtAuth.h</span>
+│   │   ├── <span class="file-cpp">Utils.cpp</span>
+│   │   └── <span class="file-h">Utils.h</span>
+│   │
+│   └── <span class="dir">ws/</span>
+│       ├── <span class="file-cpp">WebSocketServer.cpp</span>
+│       └── <span class="file-h">WebSocketServer.h</span>
+│
+└── <span class="dir">uploads/</span>
+    └── <span class="file">.gitkeep</span></pre>
+  </div>
+</div>
+</body>
+</html>

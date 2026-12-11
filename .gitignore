@@ -36,3 +36,10 @@ Thumbs.db
 deps/usr/
 deps/jwt-cpp/
 deps/bcrypt-cpp/
+
+# Node
+node_modules/
+
+# Word temp
+~$*.docx
+~$*.doc
