@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WebChat - V1.0</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  html, body { height: 100%; margin: 0; font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+  .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 3px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+  .msg-enter { animation: msgIn .2s ease-out; }
+  @keyframes msgIn { from { opacity:0; transform: translateY(6px); } to { opacity:1; transform:none; } }
+  .typing-dot { animation: blink 1.2s infinite; }
+  .typing-dot:nth-child(2) { animation-delay: .15s; }
+  .typing-dot:nth-child(3) { animation-delay: .3s; }
+  @keyframes blink { 0%,80%,100% { opacity:.2 } 40% { opacity:1 } }
+  .friend-badge { width: 8px; height: 8px; border-radius: 50%; display:inline-block; }
+  .friend-online { background:#22c55e; }
+  .friend-offline { background:#d1d5db; }
+</style>
+</head>
+<body class="bg-gray-100">
+<div id="app"></div>
+
+<script>
+// =====================================================================
+// WebChat 前端 —— 单文件版本
+// 对接后端 API：docs/api.md
+// =====================================================================
+
+const CONFIG = {
+  HTTP_BASE:  'http://localhost:8080',   // 后端 HTTP 地址
+  WS_URL:     'ws://localhost:8081/ws',  // 后端 WebSocket 地址
+  STORAGE_KEY: 'webchat_auth',
+};
+
+const state = {
+  token: null,
+  user: null,
+  sessions: [],          // 会话列表
+  friends: [],           // 好友列表
+  pendingRequests: [],   // 待处理好友申请
+  currentPeerId: null,   // 当前聊天对象
+  currentMessages: [],   // 当前聊天记录
+  ws: null,
+  wsConnected: false,
+  wsReconnectTimer: null,
+  pingTimer: null,
+};
+
+// =====================================================================
+// 通用工具
+// =====================================================================
+
+function $(sel, root=document) { return root.querySelector(sel); }
+function $$(sel, root=document) { return [...root.querySelectorAll(sel)]; }
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+
+function fmtTime(ts) {
+  if (!ts) return '';
+  const d = new Date(Number(ts) * 1000);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const hh = String(d.getHours()).padStart(2,'0');
+  const mm = String(d.getMinutes()).padStart(2,'0');
+  if (sameDay) return `${hh}:${mm}`;
+  const diff = (now - d) / 86400000;
+  if (diff < 7) return ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
+  return `${d.getMonth()+1}/${d.getDate()}`;
+}
+
+function toast(msg, type='info') {
+  const colors = { info:'bg-blue-500', success:'bg-green-500', error:'bg-red-500', warn:'bg-yellow-500' };
+  const div = document.createElement('div');
+  div.className = `fixed top-5 right-5 ${colors[type]||colors.info} text-white px-4 py-2 rounded-lg shadow-lg z-50 text-sm`;
+  div.textContent = msg;
+  document.body.appendChild(div);
+  setTimeout(() => div.remove(), 2500);
+}
+
+// =====================================================================
+// HTTP API
+// =====================================================================
+
+async function api(path, opts={}) {
+  const url = opts.params ? `${path}?${new URLSearchParams(opts.params).toString()}` : path;
+  const headers = { 'Content-Type': 'application/json' };
+  if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+
+  let res;
+  try {
+    res = await fetch(CONFIG.HTTP_BASE + url, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (netErr) {
+    const msg = `网络失败，请检查后端 (${netErr.name}: ${netErr.message})`;
+    if (opts.silent !== true) toast(msg, 'error');
+    return { code: -1, msg };
+  }
+  const json = await res.json().catch(() => ({ code: 500, msg: 'Invalid JSON' }));
+  if (json.code !== 0 && opts.silent !== true) {
+    toast(json.msg || `请求失败 (code=${json.code})`, 'error');
+  }
+  return json;
+}
+
+// 用户
+const UserApi = {
+  register: (username, password, nickname) =>
+    api('/api/user/register', { method:'POST', params:{ username, password, nickname } }),
+  login: (username, password) =>
+    api('/api/user/login', { method:'POST', params:{ username, password } }),
+  me: () => api('/api/user/me'),
+  updateProfile: (nickname, avatar, signature) =>
+    api('/api/user/profile', { method:'PUT', params:{ nickname, avatar, signature } }),
+  search: (keyword) => api('/api/user/search', { params:{ keyword } }),
+};
+
+// 好友
+const FriendApi = {
+  list: () => api('/api/friend/list'),
+  requests: () => api('/api/friend/requests'),
+  sendRequest: (toUserId, message) =>
+    api('/api/friend/request', { method:'POST', params:{ to_user_id: toUserId, message } }),
+  handleRequest: (requestId, approve) =>
+    api('/api/friend/handle', { method:'POST', params:{ request_id: requestId, approve: approve ? '1' : '0' } }),
+  remove: (friendId) => api('/api/friend/remove', { method:'DELETE', params:{ friend_id: friendId } }),
+  remark: (friendId, remark) =>
+    api('/api/friend/remark', { method:'PUT', params:{ friend_id: friendId, remark } }),
+};
+
+// 会话
+const SessionApi = {
+  list: () => api('/api/session/list'),
+  unread: (peerId) => api('/api/session/unread', { params: peerId ? { peer_id: peerId } : {} }),
+};
+
+// 消息
+const MessageApi = {
+  history: (peerId, page=1, pageSize=50) =>
+    api('/api/message/history', { params:{ peer_id: peerId, page, page_size: pageSize } }),
+};
+
+// 文件
+const FileApi = {
+  downloadUrl: (fileId) => `${CONFIG.HTTP_BASE}/api/file/download?file_id=${fileId}`,
+};
+
+// =====================================================================
+// WebSocket
+// =====================================================================
+
+function connectWS() {
+  if (state.ws) { try { state.ws.close(); } catch(e){} }
+  state.wsConnected = false;
+
+  try {
+    state.ws = new WebSocket(CONFIG.WS_URL);
+  } catch(e) {
+    toast('WebSocket URL 无效', 'error');
+    scheduleReconnect();
+    return;
+  }
+
+  state.ws.onopen = () => {
+    state.wsConnected = true;
+    console.log('[WS] connected');
+    state.ws.send(JSON.stringify({ type:'auth', token: state.token }));
+    startPing();
+    toast('WebSocket 已连接', 'success');
+  };
+
+  state.ws.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    handleWSMessage(msg);
+  };
+
+  state.ws.onclose = () => {
+    state.wsConnected = false;
+    stopPing();
+    console.log('[WS] closed');
+    scheduleReconnect();
+  };
+
+  state.ws.onerror = () => {
+    state.wsConnected = false;
+    toast('WebSocket 连接错误', 'warn');
+  };
+}
+
+function handleWSMessage(msg) {
+  console.log('[WS ←]', msg);
+  switch (msg.type) {
+    case 'auth_ok':
+      toast(`已登录 (user_id=${msg.user_id})`, 'success');
+      break;
+    case 'offline_msgs':
+      // 补发离线消息 — 可以在 auth_ok 之前推送
+      break;
+    case 'chat':
+      handleIncomingChat(msg.message);
+      break;
+    case 'pong':
+      break;
+    case 'error':
+      toast(msg.msg || '服务端错误', 'error');
+      break;
+  }
+}
+
+function handleIncomingChat(message) {
+  // 推到对应会话
+  const peerId = state.currentPeerId;
+  const isCurrentChat = (message.from_user_id === peerId || message.to_user_id === peerId);
+  if (isCurrentChat) {
+    state.currentMessages.push({ ...message, fromSelf: message.from_user_id === state.user.id });
+    renderMessages();
+  }
+  refreshSessionList();
+}
+
+function sendWS(obj) {
+  if (!state.wsConnected) { toast('WebSocket 未连接', 'warn'); return false; }
+  state.ws.send(JSON.stringify(obj));
+  return true;
+}
+
+function sendChat(content) {
+  if (!state.currentPeerId || !content.trim()) return;
+  const ok = sendWS({ type:'chat', to_user_id: state.currentPeerId, content: content.trim() });
+  if (ok) {
+    // 乐观显示一条
+    state.currentMessages.push({
+      id: Date.now(),
+      from_user_id: state.user.id,
+      to_user_id: state.currentPeerId,
+      content: content.trim(),
+      msg_type: 'text',
+      created_at: Math.floor(Date.now()/1000),
+      fromSelf: true,
+    });
+    renderMessages();
+    refreshSessionList();
+  }
+}
+
+function startPing() {
+  stopPing();
+  state.pingTimer = setInterval(() => {
+    if (state.wsConnected) sendWS({ type:'ping' });
+  }, 30000);
+}
+function stopPing() {
+  if (state.pingTimer) { clearInterval(state.pingTimer); state.pingTimer = null; }
+}
+function scheduleReconnect() {
+  if (state.wsReconnectTimer) return;
+  if (!state.token) return;  // 未登录不重连
+  state.wsReconnectTimer = setTimeout(() => {
+    state.wsReconnectTimer = null;
+    connectWS();
+  }, 3000);
+}
+
+// =====================================================================
+// 认证 & 页面切换
+// =====================================================================
+
+function checkAuth() {
+  try {
+    const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
+    if (raw) {
+      const obj = JSON.parse(raw);
+      state.token = obj.token;
+      state.user = obj.user;
+      return true;
+    }
+  } catch(e) {}
+  return false;
+}
+
+async function login(username, password) {
+  const res = await UserApi.login(username, password);
+  if (res.code === 0) {
+    state.token = res.data.token;
+    state.user = res.data.user;
+    localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify({ token: state.token, user: state.user }));
+    toast('登录成功', 'success');
+    enterMain();
+  }
+}
+
+async function register(username, password, nickname) {
+  const res = await UserApi.register(username, password, nickname || username);
+  if (res.code === 0) {
+    state.token = res.data.token;
+    state.user = { id: res.data.user_id, username, nickname: nickname || username, avatar:'', signature:'' };
+    localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify({ token: state.token, user: state.user }));
+    toast('注册成功，已自动登录', 'success');
+    enterMain();
+  }
+}
+
+function logout() {
+  state.token = null; state.user = null;
+  state.sessions = []; state.friends = []; state.currentPeerId = null; state.currentMessages = [];
+  if (state.ws) { try { state.ws.close(); } catch(e){} }
+  localStorage.removeItem(CONFIG.STORAGE_KEY);
+  render();
+}
+
+// =====================================================================
+// 界面渲染
+// =====================================================================
+
+function render() {
+  const app = $('#app');
+  app.innerHTML = checkAuth() ? renderMain() : renderLogin();
+  if (state.token) afterMainRender();
+}
+
+// ---- 登录页 ----
+function renderLogin() {
+  return `
+<div class="h-screen flex items-center justify-center bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500">
+  <div class="bg-white rounded-2xl shadow-2xl w-[420px] overflow-hidden">
+    <div class="px-8 pt-8 pb-4 text-center">
+      <div class="w-14 h-14 rounded-xl bg-gradient-to-br from-indigo-500 to-pink-500 mx-auto flex items-center justify-center text-white text-2xl font-bold shadow-lg">W</div>
+      <h1 class="text-xl font-bold mt-3 text-gray-800">WebChat</h1>
+      <p class="text-sm text-gray-500 mt-1">V1.0 · 基于 muduo 的一对一私聊</p>
+    </div>
+    <div class="flex border-b border-gray-200">
+      <button id="tab-login" class="flex-1 py-3 text-sm font-medium border-b-2 border-indigo-500 text-indigo-600">登录</button>
+      <button id="tab-register" class="flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-gray-400 hover:text-gray-600">注册</button>
+    </div>
+    <div id="auth-body" class="p-8 space-y-4">
+      ${renderLoginForm()}
+    </div>
+    <div class="px-8 pb-6 text-xs text-gray-400">
+      <div>后端地址: <code class="bg-gray-100 px-1 rounded">${CONFIG.HTTP_BASE}</code></div>
+      <div>WebSocket: <code class="bg-gray-100 px-1 rounded">${CONFIG.WS_URL}</code></div>
+      <div class="mt-2 text-gray-300">可在 webchat.html 顶部 CONFIG 中修改</div>
+    </div>
+  </div>
+</div>
+`;
+}
+
+function renderLoginForm() {
+  return `
+<div id="login-form">
+  <div class="space-y-1">
+    <label class="text-sm font-medium text-gray-700">用户名</label>
+    <input id="login-username" type="text" placeholder="请输入用户名" autocomplete="off"
+      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition">
+  </div>
+  <div class="space-y-1">
+    <label class="text-sm font-medium text-gray-700">密码</label>
+    <input id="login-password" type="password" placeholder="请输入密码"
+      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition">
+  </div>
+  <button id="btn-login" class="w-full py-2.5 bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white rounded-lg font-medium transition shadow-md">登 录</button>
+</div>
+`;
+}
+
+function renderRegisterForm() {
+  return `
+<div id="register-form">
+  <div class="space-y-1">
+    <label class="text-sm font-medium text-gray-700">用户名 (3-32 字符)</label>
+    <input id="reg-username" type="text" placeholder="请输入用户名" autocomplete="off"
+      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+  </div>
+  <div class="space-y-1">
+    <label class="text-sm font-medium text-gray-700">昵称 (可选)</label>
+    <input id="reg-nickname" type="text" placeholder="默认同用户名" autocomplete="off"
+      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+  </div>
+  <div class="space-y-1">
+    <label class="text-sm font-medium text-gray-700">密码 (最少 6 字符)</label>
+    <input id="reg-password" type="password" placeholder="请输入密码"
+      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
+  </div>
+  <button id="btn-register" class="w-full py-2.5 bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white rounded-lg font-medium transition shadow-md">注 册</button>
+</div>
+`;
+}
+
+function afterLoginRender() {
+  // tab 切换
+  const tabLogin = $('#tab-login'), tabReg = $('#tab-register');
+  tabLogin.onclick = () => {
+    tabLogin.className = 'flex-1 py-3 text-sm font-medium border-b-2 border-indigo-500 text-indigo-600';
+    tabReg.className   = 'flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-gray-400 hover:text-gray-600';
+    $('#auth-body').innerHTML = renderLoginForm();
+    wireAuthForms();
+  };
+  tabReg.onclick = () => {
+    tabLogin.className = 'flex-1 py-3 text-sm font-medium border-b-2 border-transparent text-gray-400 hover:text-gray-600';
+    tabReg.className   = 'flex-1 py-3 text-sm font-medium border-b-2 border-indigo-500 text-indigo-600';
+    $('#auth-body').innerHTML = renderRegisterForm();
+    wireAuthForms();
+  };
+  wireAuthForms();
+}
+
+function wireAuthForms() {
+  const btnLogin = $('#btn-login');
+  if (btnLogin) btnLogin.onclick = () => {
+    const u = $('#login-username').value.trim();
+    const p = $('#login-password').value;
+    if (!u || !p) return toast('请填写完整', 'warn');
+    login(u, p);
+  };
+  const btnReg = $('#btn-register');
+  if (btnReg) btnReg.onclick = () => {
+    const u = $('#reg-username').value.trim();
+    const n = $('#reg-nickname').value.trim();
+    const p = $('#reg-password').value;
+    if (!u || !p) return toast('请填写完整', 'warn');
+    register(u, p, n);
+  };
+}
+
+// ---- 主界面 ----
+function renderMain() {
+  const me = state.user || { nickname:'我', username:'', avatar:'', signature:'' };
+  return `
+<div class="h-screen flex bg-gray-50">
+  <!-- 左侧：会话列表 -->
+  <aside class="w-80 bg-white border-r border-gray-200 flex flex-col">
+    <div class="p-4 border-b border-gray-200 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-pink-500 flex items-center justify-center text-white font-bold">
+          ${escapeHtml((me.nickname || me.username || '?')[0].toUpperCase())}
+        </div>
+        <div>
+          <div class="font-semibold text-gray-800 text-sm">${escapeHtml(me.nickname || me.username)}</div>
+          <div class="text-xs text-gray-400">@${escapeHtml(me.username)}</div>
+        </div>
+      </div>
+      <button id="btn-logout" class="text-xs text-gray-400 hover:text-red-500 transition">退出</button>
+    </div>
+
+    <div class="p-3 border-b border-gray-100 flex gap-2">
+      <button id="btn-show-friends" class="flex-1 py-1.5 text-xs rounded-md bg-indigo-50 text-indigo-600 hover:bg-indigo-100">好友管理</button>
+      <button id="btn-show-search" class="flex-1 py-1.5 text-xs rounded-md bg-gray-100 text-gray-600 hover:bg-gray-200">搜索用户</button>
+    </div>
+
+    <div class="px-3 py-2 text-xs font-semibold text-gray-400 uppercase tracking-wider">会话</div>
+    <div id="session-list" class="flex-1 overflow-y-auto scrollbar-thin">
+      ${state.sessions.length === 0
+        ? '<div class="p-6 text-center text-sm text-gray-400">暂无会话，搜索好友开始聊天吧</div>'
+        : state.sessions.map(s => renderSessionItem(s)).join('')}
+    </div>
+
+    <div class="p-3 border-t border-gray-100 flex items-center gap-2 text-xs text-gray-400">
+      <span id="ws-dot" class="w-2 h-2 rounded-full ${state.wsConnected ? 'bg-green-500' : 'bg-red-400'}"></span>
+      <span>${state.wsConnected ? '已连接' : '未连接'}</span>
+    </div>
+  </aside>
+
+  <!-- 中间：聊天窗口 -->
+  <main class="flex-1 flex flex-col">
+    ${state.currentPeerId ? renderChatPanel() : renderEmptyChatPanel()}
+  </main>
+</div>
+`;
+}
+
+function renderSessionItem(s) {
+  const active = state.currentPeerId === s.peer_id;
+  return `
+<div class="px-4 py-3 cursor-pointer hover:bg-gray-50 transition ${active?'bg-indigo-50':''}" data-peer="${s.peer_id}">
+  <div class="flex items-center gap-3">
+    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-gray-400 to-gray-500 flex items-center justify-center text-white font-bold text-sm">
+      ${escapeHtml((s.peer_nickname || s.peer_username || '?')[0].toUpperCase())}
+    </div>
+    <div class="flex-1 min-w-0">
+      <div class="flex justify-between items-center">
+        <div class="font-medium text-gray-800 text-sm truncate">${escapeHtml(s.peer_nickname || s.peer_username)}</div>
+        <div class="text-xs text-gray-400">${fmtTime(s.last_msg_time)}</div>
+      </div>
+      <div class="flex justify-between items-center mt-0.5">
+        <div class="text-xs text-gray-500 truncate">${escapeHtml(s.last_msg_content || '（没有消息）')}</div>
+        ${s.unread_count > 0 ? `<div class="ml-2 bg-red-500 text-white text-[10px] px-1.5 rounded-full min-w-[18px] text-center">${s.unread_count}</div>` : ''}
+      </div>
+    </div>
+  </div>
+</div>
+`;
+}
+
+function renderEmptyChatPanel() {
+  return `
+<div class="flex-1 flex items-center justify-center text-gray-400 flex-col gap-3">
+  <div class="w-24 h-24 rounded-full bg-gray-100 flex items-center justify-center text-4xl">💬</div>
+  <div class="text-sm">选择左侧一个会话开始聊天，或去好友管理添加好友</div>
+</div>
+`;
+}
+
+function renderChatPanel() {
+  const peer = findPeer();
+  const online = peer?.online ?? false;
+  const peerLabel = peer?.nickname || peer?.username || '用户';
+  return `
+<div class="flex-1 flex flex-col h-full">
+  <header class="px-6 py-3 border-b border-gray-200 bg-white flex items-center gap-3">
+    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-pink-500 flex items-center justify-center text-white font-bold">
+      ${escapeHtml(peerLabel[0].toUpperCase())}
+    </div>
+    <div>
+      <div class="font-semibold text-gray-800">${escapeHtml(peerLabel)}</div>
+      <div class="text-xs text-gray-400 flex items-center gap-1">
+        <span class="friend-badge ${online?'friend-online':'friend-offline'}"></span>
+        ${online ? '在线' : '离线'}
+      </div>
+    </div>
+    <div class="ml-auto text-xs text-gray-400">user_id: ${state.currentPeerId}</div>
+  </header>
+
+  <div id="messages" class="flex-1 overflow-y-auto scrollbar-thin p-6 space-y-3">
+    ${state.currentMessages.length === 0
+      ? '<div class="text-center text-sm text-gray-400 py-8">开始聊天吧 👋</div>'
+      : state.currentMessages.map(m => renderMessage(m)).join('')}
+  </div>
+
+  <div class="p-4 border-t border-gray-200 bg-white">
+    <div class="flex gap-2">
+      <input id="chat-input" type="text" placeholder="输入消息... (Enter 发送)" autocomplete="off"
+        class="flex-1 px-4 py-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none">
+      <button id="btn-send" class="px-5 py-2.5 bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white rounded-lg font-medium transition shadow">发送</button>
+    </div>
+  </div>
+</div>
+`;
+}
+
+function renderMessage(m) {
+  const self = m.fromSelf;
+  const text = escapeHtml(m.content);
+  return `
+<div class="flex gap-3 msg-enter ${self ? 'flex-row-reverse' : ''}">
+  <div class="w-9 h-9 flex-shrink-0 rounded-full flex items-center justify-center text-white font-bold text-sm ${self?'bg-gradient-to-br from-indigo-500 to-pink-500':'bg-gradient-to-br from-gray-400 to-gray-500'}">
+    ${(self ? (state.user?.nickname||state.user?.username||'我') : (findPeer()?.nickname||findPeer()?.username||'?')).charAt(0).toUpperCase()}
+  </div>
+  <div class="max-w-[60%] ${self?'items-end':'items-start'} flex flex-col">
+    <div class="px-4 py-2 rounded-2xl ${self?'bg-indigo-500 text-white rounded-tr-sm':'bg-gray-200 text-gray-800 rounded-tl-sm'} text-sm whitespace-pre-wrap break-words">${text}</div>
+    <div class="text-[10px] text-gray-400 mt-1">${fmtTime(m.created_at)}</div>
+  </div>
+</div>
+`;
+}
+
+// ---- 好友/搜索 弹窗 ----
+function openModal(content) {
+  const existing = $('#modal-overlay');
+  if (existing) existing.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'modal-overlay';
+  overlay.className = 'fixed inset-0 bg-black/40 z-40 flex items-center justify-center';
+  overlay.innerHTML = `
+    <div class="bg-white rounded-xl shadow-2xl w-[560px] max-h-[80vh] overflow-hidden flex flex-col">
+      ${content}
+    </div>
+  `;
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) overlay.remove();
+  });
+  document.body.appendChild(overlay);
+}
+
+function closeModal() {
+  $('#modal-overlay')?.remove();
+}
+
+async function openFriendsModal() {
+  const friendsRes = await FriendApi.list();
+  const reqRes = await FriendApi.requests();
+  state.friends = friendsRes.code === 0 ? friendsRes.data : [];
+  state.pendingRequests = reqRes.code === 0 ? reqRes.data : [];
+
+  openModal(`
+    <header class="px-5 py-3 border-b border-gray-200 flex justify-between items-center">
+      <h3 class="font-semibold text-gray-800">好友管理</h3>
+      <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+    </header>
+    <div class="flex-1 overflow-y-auto scrollbar-thin">
+      <div class="px-5 py-2 text-xs font-semibold text-gray-400 uppercase">
+        待处理申请 (${state.pendingRequests.length})
+      </div>
+      ${state.pendingRequests.length === 0 ? '<div class="px-5 py-4 text-sm text-gray-400">暂无待处理申请</div>'
+        : state.pendingRequests.map(r => renderFriendRequest(r)).join('')}
+      <div class="px-5 py-2 mt-2 text-xs font-semibold text-gray-400 uppercase">好友列表</div>
+      ${state.friends.length === 0 ? '<div class="px-5 py-4 text-sm text-gray-400">暂无好友</div>'
+        : state.friends.map(f => renderFriendItem(f)).join('')}
+    </div>
+  `);
+}
+
+function renderFriendRequest(r) {
+  return `
+<div class="px-5 py-3 border-b border-gray-100 flex items-center gap-3">
+  <div class="w-9 h-9 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white font-bold text-sm">${r.from_user_id}</div>
+  <div class="flex-1 min-w-0">
+    <div class="text-sm text-gray-700">用户 <span class="font-medium">#${r.from_user_id}</span> 请求加好友</div>
+    <div class="text-xs text-gray-400">${escapeHtml(r.message || '（无留言）')}</div>
+  </div>
+  <button class="px-3 py-1 text-xs rounded-md bg-green-500 text-white hover:bg-green-600" data-approve="1" data-rid="${r.id}">同意</button>
+  <button class="px-3 py-1 text-xs rounded-md bg-gray-200 text-gray-600 hover:bg-gray-300" data-approve="0" data-rid="${r.id}">拒绝</button>
+</div>
+`;
+}
+
+function renderFriendItem(f) {
+  return `
+<div class="px-5 py-3 border-b border-gray-100 flex items-center gap-3 hover:bg-gray-50">
+  <div class="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-400 to-pink-500 flex items-center justify-center text-white font-bold text-sm">
+    ${escapeHtml((f.nickname || f.username || '?')[0].toUpperCase())}
+  </div>
+  <div class="flex-1 min-w-0">
+    <div class="flex items-center gap-2">
+      <span class="font-medium text-sm text-gray-800">${escapeHtml(f.nickname || f.username)}</span>
+      ${f.remark ? `<span class="text-xs text-gray-400">/ ${escapeHtml(f.remark)}</span>` : ''}
+      <span class="friend-badge ${f.online?'friend-online':'friend-offline'}"></span>
+    </div>
+    <div class="text-xs text-gray-400">@${escapeHtml(f.username)}</div>
+  </div>
+  <button class="px-3 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600" data-chat="${f.friend_id}">聊天</button>
+  <button class="px-3 py-1 text-xs rounded-md bg-red-100 text-red-600 hover:bg-red-200" data-del="${f.friend_id}">删除</button>
+</div>
+`;
+}
+
+async function openSearchModal() {
+  openModal(`
+    <header class="px-5 py-3 border-b border-gray-200 flex justify-between items-center">
+      <h3 class="font-semibold text-gray-800">搜索用户 / 发送好友申请</h3>
+      <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
+    </header>
+    <div class="p-4">
+      <div class="flex gap-2">
+        <input id="search-keyword" type="text" placeholder="输入用户名关键词" class="flex-1 px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-indigo-500 outline-none">
+        <button id="btn-do-search" class="px-4 py-2 bg-indigo-500 hover:bg-indigo-600 text-white rounded-md text-sm">搜索</button>
+      </div>
+      <div id="search-results" class="mt-4 space-y-2"></div>
+    </div>
+  `);
+  $('#btn-do-search').onclick = async () => {
+    const kw = $('#search-keyword').value.trim();
+    if (!kw) return toast('请输入关键词', 'warn');
+    const res = await UserApi.search(kw);
+    const box = $('#search-results');
+    if (res.code !== 0) { box.innerHTML = '<div class="text-sm text-gray-400">搜索失败</div>'; return; }
+    box.innerHTML = res.data.length === 0 ? '<div class="text-sm text-gray-400">没有匹配的用户</div>' :
+      res.data.map(u => `
+        <div class="flex items-center gap-3 p-2 border border-gray-100 rounded">
+          <div class="w-8 h-8 rounded-full bg-gradient-to-br from-gray-400 to-gray-500 flex items-center justify-center text-white text-xs font-bold">${escapeHtml((u.nickname||u.username)[0].toUpperCase())}</div>
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-medium text-gray-700 truncate">${escapeHtml(u.nickname || u.username)} <span class="text-xs text-gray-400">@${escapeHtml(u.username)}</span></div>
+            <div class="text-[11px] text-gray-400">ID: ${u.id}</div>
+          </div>
+          <button class="px-3 py-1 text-xs rounded-md bg-indigo-500 text-white hover:bg-indigo-600" data-add="${u.id}" data-uname="${escapeHtml(u.username)}">加好友</button>
+        </div>
+      `).join('');
+  };
+}
+
+// =====================================================================
+// 主界面事件绑定 & 数据刷新
+// =====================================================================
+
+function afterMainRender() {
+  // 基础
+  $('#btn-logout')?.addEventListener('click', () => { if (confirm('确定退出登录？')) logout(); });
+  $('#btn-show-friends')?.addEventListener('click', () => { openFriendsModal(); });
+  $('#btn-show-search')?.addEventListener('click', () => { openSearchModal(); });
+
+  // 会话列表点击
+  $$('#session-list [data-peer]').forEach(el => {
+    el.addEventListener('click', () => selectChat(Number(el.dataset.peer)));
+  });
+
+  // 聊天输入
+  const input = $('#chat-input');
+  const sendBtn = $('#btn-send');
+  if (input) {
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(input.value); input.value = ''; }
+    });
+  }
+  if (sendBtn) sendBtn.addEventListener('click', () => {
+    const v = $('#chat-input').value;
+    sendChat(v); $('#chat-input').value = ''; $('#chat-input').focus();
+  });
+
+  // 好友弹窗事件（事件委托）
+  $('#modal-overlay')?.addEventListener('click', async (e) => {
+    const t = e.target;
+    const rid = t.dataset.rid;
+    const approve = t.dataset.approve;
+    const delId = t.dataset.del;
+    const chatId = t.dataset.chat;
+    const addId = t.dataset.add;
+
+    if (rid !== undefined && approve !== undefined) {
+      await FriendApi.handleRequest(Number(rid), approve === '1');
+      toast(approve === '1' ? '已同意' : '已拒绝', 'success');
+      openFriendsModal();
+    } else if (delId) {
+      if (!confirm('确定删除该好友？')) return;
+      await FriendApi.remove(Number(delId));
+      toast('已删除', 'success');
+      openFriendsModal();
+    } else if (chatId) {
+      closeModal();
+      selectChat(Number(chatId));
+    } else if (addId) {
+      const msg = prompt('发送申请留言（可选）', '') || '';
+      const res = await FriendApi.sendRequest(Number(addId), msg);
+      if (res.code === 0) toast('好友申请已发送', 'success');
+    }
+  });
+
+  // 拉取数据
+  refreshAll();
+  connectWS();
+}
+
+async function refreshAll() {
+  const meRes = await UserApi.me({ silent:true });
+  if (meRes.code === 0) state.user = meRes.data;
+  await refreshSessionList();
+}
+
+async function refreshSessionList() {
+  const res = await SessionApi.list({ silent:true });
+  if (res.code === 0) {
+    state.sessions = res.data;
+    // 保留当前选中的会话在列表中的顺序
+    const html = state.sessions.length === 0
+      ? '<div class="p-6 text-center text-sm text-gray-400">暂无会话</div>'
+      : state.sessions.map(s => renderSessionItem(s)).join('');
+    $('#session-list').innerHTML = html;
+    // 重新绑定点击
+    $$('#session-list [data-peer]').forEach(el => {
+      el.addEventListener('click', () => selectChat(Number(el.dataset.peer)));
+    });
+  }
+}
+
+async function selectChat(peerId) {
+  state.currentPeerId = peerId;
+  state.currentMessages = [];
+  const res = await MessageApi.history(peerId);
+  if (res.code === 0) {
+    state.currentMessages = res.data.map(m => ({ ...m, fromSelf: m.from_user_id === state.user.id }));
+  }
+  render();
+  afterMainRender();
+  renderMessages();
+}
+
+function renderMessages() {
+  const box = $('#messages');
+  if (!box) return;
+  box.innerHTML = state.currentMessages.length === 0
+    ? '<div class="text-center text-sm text-gray-400 py-8">开始聊天吧 👋</div>'
+    : state.currentMessages.map(m => renderMessage(m)).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function findPeer() {
+  // 优先从 sessions 找
+  const s = state.sessions.find(x => x.peer_id === state.currentPeerId);
+  if (s) return { id: s.peer_id, username: s.peer_username, nickname: s.peer_nickname, online: s.online };
+  const f = state.friends.find(x => x.friend_id === state.currentPeerId);
+  if (f) return { id: f.friend_id, username: f.username, nickname: f.nickname, online: f.online };
+  return null;
+}
+
+// =====================================================================
+// 启动
+// =====================================================================
+
+render();
+// 如果已登录，补上登录 tab 绑定
+if (!checkAuth()) afterLoginRender();
+</script>
+</body>
+</html>
