@@ -31,8 +31,8 @@
 // =====================================================================
 
 const CONFIG = {
-  HTTP_BASE:  'http://localhost:8080',   // 后端 HTTP 地址
-  WS_URL:     'ws://localhost:8081/ws',  // 后端 WebSocket 地址
+  HTTP_BASE:  'http://192.168.88.130:8080',   // 后端 HTTP 地址（内网）
+  WS_URL:     'ws://192.168.88.130:8081/ws',  // 后端 WebSocket 地址（内网）
   STORAGE_KEY: 'webchat_auth',
 };
 
@@ -235,21 +235,8 @@ function sendWS(obj) {
 
 function sendChat(content) {
   if (!state.currentPeerId || !content.trim()) return;
-  const ok = sendWS({ type:'chat', to_user_id: state.currentPeerId, content: content.trim() });
-  if (ok) {
-    // 乐观显示一条
-    state.currentMessages.push({
-      id: Date.now(),
-      from_user_id: state.user.id,
-      to_user_id: state.currentPeerId,
-      content: content.trim(),
-      msg_type: 'text',
-      created_at: Math.floor(Date.now()/1000),
-      fromSelf: true,
-    });
-    renderMessages();
-    refreshSessionList();
-  }
+  sendWS({ type:'chat', to_user_id: state.currentPeerId, content: content.trim() });
+  // 发送方消息由后端 WS 回显统一插入（handleIncomingChat），避免乐观显示+回显双路径重复
 }
 
 function startPing() {
