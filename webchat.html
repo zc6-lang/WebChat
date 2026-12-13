@@ -105,6 +105,18 @@ async function api(path, opts={}) {
     return { code: -1, msg };
   }
   const json = await res.json().catch(() => ({ code: 500, msg: 'Invalid JSON' }));
+  if (json.code === 401 && state.token) {
+    // token 过期或对应用户已不存在 → 强制登出
+    state.token = null; state.user = null;
+    localStorage.removeItem(CONFIG.STORAGE_KEY);
+    try { state.ws && state.ws.close(); } catch(e) {}
+    toast('登录已过期，请重新登录', 'warn');
+    // 只在非 login/register 这类公共接口时才重置 UI
+    if (!path.includes('/api/user/login') && !path.includes('/api/user/register')) {
+      render();  // 重渲为登录页
+    }
+    return json;
+  }
   if (json.code !== 0 && opts.silent !== true) {
     toast(json.msg || `请求失败 (code=${json.code})`, 'error');
   }

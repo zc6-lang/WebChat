@@ -19,6 +19,16 @@
 
 namespace webchat {
 
+// ============ 公共辅助 ============
+namespace {
+// JWT verify 成功后必须再查 DB 确认用户仍存在。
+// 防止 /tmp datadir 被清后，旧 token 仍能通过 JWT 签名校验但 userId 在 DB 中已不存在。
+bool isUserAlive(int userId) {
+    User u;
+    return UserService::instance().getById(userId, &u);
+}
+} // anon
+
 // ============ Health Check ============
 void registerHealthRoutes(HttpServer& http) {
     http.addRoute("GET", "^/api/health/?$",
@@ -107,6 +117,10 @@ void registerUserRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
+        if (!isUserAlive(claim.userId)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
         auto qs = parseQuery(readBody(req));
         UserService::instance().updateProfile(claim.userId,
             qs["nickname"], qs["avatar"], qs["signature"]);
@@ -120,6 +134,10 @@ void registerUserRoutes(HttpServer& http) {
         std::string token = extractJwt(req);
         auth::UserClaim claim;
         if (!auth::JwtManager::instance().verify(token, &claim)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
+        if (!isUserAlive(claim.userId)) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
@@ -148,6 +166,10 @@ void registerFriendRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
+        if (!isUserAlive(claim.userId)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
         auto qs = parseQuery(readBody(req));
         int toId = std::stoi(qs["to_user_id"]);
         int reqId = 0;
@@ -167,6 +189,10 @@ void registerFriendRoutes(HttpServer& http) {
         std::string token = extractJwt(req);
         auth::UserClaim claim;
         if (!auth::JwtManager::instance().verify(token, &claim)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
+        if (!isUserAlive(claim.userId)) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
@@ -196,6 +222,10 @@ void registerFriendRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
+        if (!isUserAlive(claim.userId)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
         auto reqs = FriendService::instance().getPendingRequests(claim.userId);
         std::ostringstream oss;
         oss << "[";
@@ -213,6 +243,10 @@ void registerFriendRoutes(HttpServer& http) {
         std::string token = extractJwt(req);
         auth::UserClaim claim;
         if (!auth::JwtManager::instance().verify(token, &claim)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
+        if (!isUserAlive(claim.userId)) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
@@ -236,6 +270,10 @@ void registerFriendRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
+        if (!isUserAlive(claim.userId)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
         auto qs = parseQuery(req.query());
         int friendId = std::stoi(qs["friend_id"]);
         FriendService::instance().removeFriend(claim.userId, friendId);
@@ -248,6 +286,10 @@ void registerFriendRoutes(HttpServer& http) {
         std::string token = extractJwt(req);
         auth::UserClaim claim;
         if (!auth::JwtManager::instance().verify(token, &claim)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
+        if (!isUserAlive(claim.userId)) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
@@ -266,6 +308,10 @@ void registerMessageRoutes(HttpServer& http) {
         std::string token = extractJwt(req);
         auth::UserClaim claim;
         if (!auth::JwtManager::instance().verify(token, &claim)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
+        if (!isUserAlive(claim.userId)) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
@@ -304,6 +350,10 @@ void registerFileRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
+        if (!isUserAlive(claim.userId)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
         auto qs = parseQuery(req.query());
         std::string fileId = qs["file_id"];
         if (fileId.empty() || !FileService::instance().canDownload(claim.userId, fileId)) {
@@ -339,6 +389,10 @@ void registerSessionRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
+        if (!isUserAlive(claim.userId)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
         auto convs = SessionService::instance().getConversations(claim.userId);
         std::ostringstream oss;
         oss << "[";
@@ -356,6 +410,10 @@ void registerSessionRoutes(HttpServer& http) {
         std::string token = extractJwt(req);
         auth::UserClaim claim;
         if (!auth::JwtManager::instance().verify(token, &claim)) {
+            HttpResponseHelper::json(resp, 200, 401, "登录已过期");
+            return;
+        }
+        if (!isUserAlive(claim.userId)) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
