@@ -22,8 +22,9 @@ class UserService {
 public:
     static UserService& instance();
 
-    // 注册用户。成功返回 true + userId
+    // 注册用户。nickname 为空时默认用 username。成功返回 true + userId
     bool registerUser(const std::string& username, const std::string& password,
+                      const std::string& nickname,
                       int* userId, std::string* err);
 
     // 登录。成功返回 true + userId

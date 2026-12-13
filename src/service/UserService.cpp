@@ -14,6 +14,7 @@ UserService& UserService::instance() {
 }
 
 bool UserService::registerUser(const std::string& username, const std::string& password,
+                                const std::string& nickname,
                                 int* userId, std::string* err) {
     if (username.empty() || password.empty()) {
         if (err) *err = "用户名或密码不能为空";
@@ -35,8 +36,9 @@ bool UserService::registerUser(const std::string& username, const std::string& p
     std::string pwHash = crypto::hashPassword(password);
     int64_t now = utils::nowSec();
 
+    std::string nick = nickname.empty() ? username : nickname;
     sql = "INSERT INTO users(username,password_hash,nickname,created_at,updated_at)"
-          " VALUES('" + username + "','" + pwHash + "','" + username + "',"
+          " VALUES('" + username + "','" + pwHash + "','" + nick + "',"
           + std::to_string(now) + "," + std::to_string(now) + ")";
     int r = MySQLPool::instance().exec(sql, &e, nullptr);
     if (r < 0) {

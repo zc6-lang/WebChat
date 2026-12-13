@@ -42,9 +42,10 @@ void registerUserRoutes(HttpServer& http) {
         auto qs = parseQuery(readBody(req));
         std::string username = qs["username"];
         std::string password = qs["password"];
+        std::string nickname = qs["nickname"];
         int userId = 0;
         std::string err;
-        if (!UserService::instance().registerUser(username, password, &userId, &err)) {
+        if (!UserService::instance().registerUser(username, password, nickname, &userId, &err)) {
             HttpResponseHelper::json(resp, 200, 400, err);
             return;
         }
@@ -122,7 +123,7 @@ void registerUserRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
-        auto query = parseQuery(req.path());
+        auto query = parseQuery(req.query());
         auto users = UserService::instance().searchByUsername(
             query["keyword"], 20);
         std::ostringstream oss;
@@ -235,7 +236,7 @@ void registerFriendRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
-        auto qs = parseQuery(req.path());
+        auto qs = parseQuery(req.query());
         int friendId = std::stoi(qs["friend_id"]);
         FriendService::instance().removeFriend(claim.userId, friendId);
         HttpResponseHelper::json(resp, 200, 0, "ok");
@@ -268,7 +269,7 @@ void registerMessageRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
-        auto qs = parseQuery(req.path());
+        auto qs = parseQuery(req.query());
         int peerId = std::stoi(qs["peer_id"]);
         int page = qs["page"].empty() ? 1 : std::stoi(qs["page"]);
         int pageSize = qs["page_size"].empty() ? 30 : std::stoi(qs["page_size"]);
@@ -303,7 +304,7 @@ void registerFileRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
-        auto qs = parseQuery(req.path());
+        auto qs = parseQuery(req.query());
         std::string fileId = qs["file_id"];
         if (fileId.empty() || !FileService::instance().canDownload(claim.userId, fileId)) {
             HttpResponseHelper::json(resp, 200, 403, "无权限下载");
@@ -358,7 +359,7 @@ void registerSessionRoutes(HttpServer& http) {
             HttpResponseHelper::json(resp, 200, 401, "登录已过期");
             return;
         }
-        auto qs = parseQuery(req.path());
+        auto qs = parseQuery(req.query());
         if (qs.find("peer_id") != qs.end()) {
             int c = MessageService::instance().getUnreadCount(claim.userId,
                     std::stoi(qs["peer_id"]));
