@@ -216,7 +216,16 @@ function handleWSMessage(msg) {
   }
 }
 
+// 已处理的消息 id —— 防止 WS 重连回显/HTTP 历史重复推送同一条
+const _seenMsgIds = new Set();
+
 function handleIncomingChat(message) {
+  if (message.id && _seenMsgIds.has(message.id)) {
+    console.log('[WS] 跳过重复 msgId=', message.id);
+    return;
+  }
+  if (message.id) _seenMsgIds.add(message.id);
+
   // 推到对应会话
   const peerId = state.currentPeerId;
   const isCurrentChat = (message.from_user_id === peerId || message.to_user_id === peerId);
