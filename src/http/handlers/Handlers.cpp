@@ -19,6 +19,20 @@
 
 namespace webchat {
 
+// ============ Health Check ============
+void registerHealthRoutes(HttpServer& http) {
+    http.addRoute("GET", "^/api/health/?$",
+        [](const muduo::net::HttpRequest& req,
+           muduo::net::HttpResponse* resp, const std::smatch&) {
+        HttpResponseHelper::json(resp, 200, 0, "ok", "{\"service\":\"webchat\",\"version\":\"1.0\"}");
+    });
+    http.addRoute("GET", "^/?$",
+        [](const muduo::net::HttpRequest& req,
+           muduo::net::HttpResponse* resp, const std::smatch&) {
+        HttpResponseHelper::json(resp, 200, 0, "ok", "{\"service\":\"webchat\",\"version\":\"1.0\"}");
+    });
+}
+
 // ============ 账号路由 ============
 void registerUserRoutes(HttpServer& http) {
     // POST /api/user/register

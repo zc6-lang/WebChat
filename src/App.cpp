@@ -72,6 +72,7 @@ bool App::init(const std::string& configPath) {
         loop_, muduo::net::InetAddress(httpIp, httpPort));
 
     // 注册所有 HTTP 路由
+    registerHealthRoutes(*http_);
     registerUserRoutes(*http_);
     registerFriendRoutes(*http_);
     registerMessageRoutes(*http_);

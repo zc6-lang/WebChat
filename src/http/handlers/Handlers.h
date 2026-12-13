@@ -4,6 +4,9 @@
 
 namespace webchat {
 
+// Health check + root path
+void registerHealthRoutes(HttpServer& http);
+
 // 注册账号相关路由
 void registerUserRoutes(HttpServer& http);
 
