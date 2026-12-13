@@ -592,7 +592,34 @@ function openModal(content) {
     </div>
   `;
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) overlay.remove();
+    if (e.target === overlay) { overlay.remove(); return; }
+    const t = e.target;
+    const rid = t.dataset.rid;
+    const approve = t.dataset.approve;
+    const delId = t.dataset.del;
+    const chatId = t.dataset.chat;
+    const addId = t.dataset.add;
+
+    if (rid !== undefined && approve !== undefined) {
+      FriendApi.handleRequest(Number(rid), approve === '1').then(() => {
+        toast(approve === '1' ? '已同意' : '已拒绝', 'success');
+        openFriendsModal();
+      });
+    } else if (delId) {
+      if (!confirm('确定删除该好友？')) return;
+      FriendApi.remove(Number(delId)).then(() => {
+        toast('已删除', 'success');
+        openFriendsModal();
+      });
+    } else if (chatId) {
+      overlay.remove();
+      selectChat(Number(chatId));
+    } else if (addId) {
+      const msg = prompt('发送申请留言（可选）', '') || '';
+      FriendApi.sendRequest(Number(addId), msg).then(res => {
+        if (res.code === 0) toast('好友申请已发送', 'success');
+      });
+    }
   });
   document.body.appendChild(overlay);
 }
@@ -720,34 +747,8 @@ function afterMainRender() {
     const v = $('#chat-input').value;
     sendChat(v); $('#chat-input').value = ''; $('#chat-input').focus();
   });
-
-  // 好友弹窗事件（事件委托）
-  $('#modal-overlay')?.addEventListener('click', async (e) => {
-    const t = e.target;
-    const rid = t.dataset.rid;
-    const approve = t.dataset.approve;
-    const delId = t.dataset.del;
-    const chatId = t.dataset.chat;
-    const addId = t.dataset.add;
-
-    if (rid !== undefined && approve !== undefined) {
-      await FriendApi.handleRequest(Number(rid), approve === '1');
-      toast(approve === '1' ? '已同意' : '已拒绝', 'success');
-      openFriendsModal();
-    } else if (delId) {
-      if (!confirm('确定删除该好友？')) return;
-      await FriendApi.remove(Number(delId));
-      toast('已删除', 'success');
-      openFriendsModal();
-    } else if (chatId) {
-      closeModal();
-      selectChat(Number(chatId));
-    } else if (addId) {
-      const msg = prompt('发送申请留言（可选）', '') || '';
-      const res = await FriendApi.sendRequest(Number(addId), msg);
-      if (res.code === 0) toast('好友申请已发送', 'success');
-    }
-  });
+  // 注意：modal-overlay 的事件委托已移到 openModal() 内部（每次创建弹窗时绑定）
+  // 不要在这里绑定，因为 render() 时 modal 还不存在 → $('#modal-overlay') 为 null
 
   // 拉取数据
   refreshAll();
